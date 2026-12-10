@@ -462,8 +462,10 @@ export function buildConfirmationEmailHtml(
   if (sessionCtx) {
     const yourTime = formatSessionLocalTime(sessionCtx.recipientSession);
     const theirTime = formatSessionLocalTime(sessionCtx.matchSession);
-    const yourLabel = sessionCtx.recipientSession.session;
-    const theirLabel = sessionCtx.matchSession.session;
+    // Time-of-day words from the real local times, not the internal slot names
+    // (a 4pm sitter is filed under the "morning" slot).
+    const yourLabel = sessionWord(sessionCtx.recipientSession);
+    const theirLabel = sessionWord(sessionCtx.matchSession);
     sessionHtml = `
       <div style="background:#f0ebe3;border:1px solid #e8e4de;border-radius:8px;padding:16px;margin:16px 0;">
         <p style="font-size:15px;line-height:1.7;margin:0 0 8px;"><strong>Session:</strong> Your <strong>${yourLabel}</strong> session at <strong>${yourTime}</strong></p>
