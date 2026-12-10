@@ -503,13 +503,15 @@ export function MechanicsBento() {
           Guard
         </p>
         <h3 className="mb-2 text-base font-bold text-foreground">
-          Serial-ghoster cap
+          Pause after two ignored offers
         </h3>
         <p className="text-sm text-muted">
-          After{" "}
-          <code className="rounded bg-card-hover px-1 font-mono text-xs">contact_count &ge; 10</code>
-          {" "}the person is quietly dropped from the eligible pool. No email is
-          sent. No waitlist lifetime. No punishment points.
+          After two confirmation offers in a row expire with no yes or no
+          click, the person&rsquo;s status becomes{" "}
+          <code className="rounded bg-card-hover px-1 font-mono text-xs">paused</code>
+          {" "}and they leave the eligible pool. One email asks whether they
+          still want a buddy, and one click puts them back. Any answer, yes or
+          no, resets the count.
         </p>
       </div>
       <div className="rounded-2xl border border-border bg-card p-6">
@@ -533,7 +535,8 @@ export function MechanicsBento() {
           Declined matches cost nothing and prior pairs are blocked forever
         </h3>
         <p className="text-sm text-muted">
-          When a match expires or is declined, both people go back to the pool.
+          When a match expires or is declined, both people go back to the pool,
+          unless one of them has now ignored two offers in a row and is paused.
           A{" "}
           <code className="rounded bg-card-hover px-1 font-mono text-xs">blockedPairs</code>
           {" "}set rebuilt each cron run guarantees the same two people will not
