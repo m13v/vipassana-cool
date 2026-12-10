@@ -553,7 +553,9 @@ export function BackchannelBento() {
           <code className="rounded bg-card-hover px-1 font-mono text-xs">
             expired
           </code>{" "}
-          and both people go back to the pool. Silence is its own signal.
+          and both people go back to the pool, unless one of them has now
+          ignored two offers in a row, which pauses them. Silence is its own
+          signal.
         </p>
       </div>
       <div className="rounded-2xl border border-border bg-card p-6">
