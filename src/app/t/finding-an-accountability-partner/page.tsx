@@ -38,7 +38,7 @@ export const metadata: Metadata = {
   title:
     "Finding an Accountability Partner: The Eight Gates a Row Has To Pass",
   description:
-    "Finding, on this site, is the state of a waitlist row that just cleared eight consecutive filter gates in one cron tick. Each gate is a specific conditional at a specific line of src/app/api/auto-match/route.ts. This page walks every gate, at the level of the actual code.",
+    "Finding, on this site, is the state of a waitlist row that just cleared eight consecutive filter gates in one cron tick. Each gate is a specific conditional in the matcher code, seven of them in src/app/api/auto-match/route.ts. This page walks every gate, at the level of the actual code.",
   alternates: { canonical: PAGE_URL },
   openGraph: {
     title:
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Finding is the inverse of eight gates",
     description:
-      "status filter, unsubscribe filter, contact-count cap, 24h cool-off, 7d retry, UTC slot, 60min window, prior-pair guard. All in src/app/api/auto-match/route.ts.",
+      "status filter, unsubscribe filter, pause rule, 24h cool-off, 7d retry, UTC slot, 60min window, prior-pair guard. Seven in src/app/api/auto-match/route.ts, the pause rule in src/lib/db.ts.",
   },
   robots: { index: true, follow: true },
 };
@@ -64,7 +64,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "How many filter gates stand between a signup and a match, and where are they?",
-    a: "Eight. The first two are in the SQL of line 74: status must be in ('pending', 'ready'), and unsubscribed must be false. The third is the contact_count >= 10 check at line 84, which removes rows that have already been matched ten times without sticking; status 'ready' bypasses this. The fourth is the 24-hour cool-off at lines 88 to 90, which holds a fresh signup out of the pool for one day. The fifth is the 7-day retry cool-off at lines 91 to 102 for rows at contact_count between 1 and 9. The sixth is the UTC slot build at lines 108 to 122, which silently drops a row if toUtcTime cannot resolve its morning_time plus timezone into an HH:MM string. The seventh is the blockedPairs guard at line 160, which drops the pair when the two people have ever been in a confirmed or still-active match together. The eighth is the 60-minute hard filter at line 164: if timeDiff(a, b) is greater than 60 UTC minutes on the circular clock, the pair is discarded.",
+    a: "Eight. The first two are in the SQL at lines 71 to 79: status must be in ('pending', 'ready'), and unsubscribed must be false. The third is the pause rule, which is enforced through that same status column: when a person lets two confirmation offers in a row expire without clicking yes or no, expireStaleMatches in src/lib/db.ts sets their status to 'paused', and the SELECT stops returning the row. Any click resets the count, and there is no cap on the number of offers. The fourth is the 24-hour cool-off at lines 91 to 93, which holds a fresh signup out of the pool for one day. The fifth is the 7-day retry cool-off at lines 94 to 104 for rows at contact_count of 1 or more. The sixth is the UTC slot build at lines 137 to 156, which silently drops a row if toUtcTime cannot resolve its morning_time plus timezone into an HH:MM string. The seventh is the blockedPairs guard at line 178, which drops the pair when the two people have ever been in a confirmed or still-active match together. The eighth is the 60-minute hard filter at line 182: if timeDiff(a, b) is greater than 60 UTC minutes on the circular clock, the pair is discarded.",
   },
   {
     q: "Why count the database predicates as gates too?",
@@ -84,7 +84,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "Why call finding the 'inverse' of a gate sequence rather than the output of one?",
-    a: "Because most of the gates are exclusion predicates. contact_count >= 10 removes you. 24-hour cool-off removes you. Unsubscribed removes you. blockedPairs removes the pair. The predicate form is not 'you are findable because X' but 'you are findable unless X'. Writing it that way matches the code: if you list the reasons a row does not survive a tick, you have almost completely described the matcher. Frame the same thing positively and you would write nine conjoined conditions, which reads worse and describes the same behavior.",
+    a: "Because most of the gates are exclusion predicates. Two ignored offers in a row removes you. 24-hour cool-off removes you. Unsubscribed removes you. blockedPairs removes the pair. The predicate form is not 'you are findable because X' but 'you are findable unless X'. Writing it that way matches the code: if you list the reasons a row does not survive a tick, you have almost completely described the matcher. Frame the same thing positively and you would write nine conjoined conditions, which reads worse and describes the same behavior.",
   },
   {
     q: "What happens to a row that clears gates 1 through 6 but no partner exists inside the 60-minute window this tick?",
@@ -109,9 +109,9 @@ const gateBento: BentoCard[] = [
     accent: true,
   },
   {
-    title: "Gate 3 — contact-count cap",
+    title: "Gate 3 — pause rule",
     description:
-      "Line 84. A row with contact_count >= 10 is dropped with no further checks. Ten prior matches that did not stick is enough evidence for the cron to stop trying. Status 'ready' bypasses this gate.",
+      "expireStaleMatches in src/lib/db.ts. A row that lets two confirmation offers in a row expire with no yes or no click is set to status 'paused', which the SELECT never returns. Any click resets the count. One email lets the person opt back in.",
   },
   {
     title: "Gate 4 — 24h cool-off",
@@ -121,7 +121,7 @@ const gateBento: BentoCard[] = [
   {
     title: "Gate 5 — 7d retry cool-off",
     description:
-      "Lines 91 to 102. A row at contact_count between 1 and 9 must have a prior match in status 'expired', 'declined', or 'ended' older than 7 days. Otherwise it stays out of the pool.",
+      "Lines 94 to 104. A row at contact_count of 1 or more must have a prior match in status 'expired', 'declined', or 'ended' older than 7 days. Otherwise it stays out of the pool.",
     size: "2x1",
     accent: true,
   },
@@ -168,7 +168,7 @@ const findingVsGateRows: ComparisonRow[] = [
   {
     feature: "Explicit retry policy",
     competitor: "Implicit: 'keep looking', no stop condition.",
-    ours: "At most 10 tries per row (contact_count cap), 7-day wait between each.",
+    ours: "No cap on tries, 7-day wait between each. Two ignored offers in a row pauses the row until the person opts back in.",
   },
   {
     feature: "How 'findable' is defined",
@@ -197,8 +197,9 @@ const candidates = await sql\`
 // Ready rows bypass every other check (motivated users)
 if (c.status === "ready") { eligible.push(c); continue; }
 
-// Gate 3: serial-ghoster cap
-if (c.contact_count >= 10) continue;
+// Gate 3: the pause rule. No line of its own here. expireStaleMatches() in
+// src/lib/db.ts sets status = 'paused' after 2 ignored offers in a row, and
+// the SELECT above never returns a paused row.
 
 // Gate 4: 24-hour cool-off for first-time candidates
 if (c.contact_count === 0) {
@@ -206,7 +207,7 @@ if (c.contact_count === 0) {
   if (now - createdAt > DAY_MS) eligible.push(c);
 }
 
-// Gate 5: 7-day retry cool-off for contact_count 1 through 9
+// Gate 5: 7-day retry cool-off for contact_count 1 or more
 else {
   const lastTerminal = await sql\`
     SELECT m.created_at FROM matches m
@@ -239,8 +240,8 @@ const tickLog: { text: string; type?: "command" | "output" | "success" | "error"
   { text: "loaded candidates from waitlist_entries", type: "output" },
   { text: "  gate 1 (status IN pending|ready): passed 58 / 71", type: "output" },
   { text: "  gate 2 (unsubscribed = false):     passed 58 / 58", type: "output" },
-  { text: "  gate 3 (contact_count < 10):        passed 55 / 58", type: "output" },
-  { text: "  gate 4 (age > 24h when cc=0):       passed 49 / 55", type: "output" },
+  { text: "  gate 3 (not paused, streak < 2):    passed 58 / 58", type: "output" },
+  { text: "  gate 4 (age > 24h when cc=0):       passed 49 / 58", type: "output" },
   { text: "  gate 5 (7d since expire when cc=1): passed 47 / 49", type: "output" },
   { text: "building session slots", type: "info" },
   { text: "  gate 6 (toUtcTime resolves):        passed 45 rows, 73 slots", type: "output" },
@@ -258,8 +259,8 @@ const gateFlowSteps = [
     detail: "status + unsubscribe predicates",
   },
   {
-    label: "cc < 10",
-    detail: "serial-ghoster cap",
+    label: "not paused",
+    detail: "fewer than 2 ignored offers in a row",
   },
   {
     label: "age > 24h",
@@ -299,9 +300,9 @@ const perGateSteps = [
       "The same SELECT also requires unsubscribed = false. Unsubscribes are soft-deletes; the row is preserved for audit but made invisible to the matcher.",
   },
   {
-    title: "Gate 3 — contact_count below 10",
+    title: "Gate 3 — not paused by the pause rule",
     description:
-      "Line 84 drops any row whose contact_count has reached 10. Ten prior matches that did not stick is the cron's evidence that automated matching is not going to work for this row. Manual operator override at /admin/matching can still pair it. Status 'ready' bypasses the cap entirely.",
+      "This gate has no line of its own in route.ts. When a confirmation offer expires after 3 days with no yes or no click, expireStaleMatches in src/lib/db.ts adds one to the row's ignored_streak. At 2 in a row the status becomes 'paused' and the gate 1 SELECT stops returning the row. Any click resets the streak to 0, and there is no cap on the number of offers. The person gets one email with a button that sets the row back to 'ready'.",
   },
   {
     title: "Gate 4 — first-match cool-off of 24 hours",
@@ -333,7 +334,7 @@ const perGateSteps = [
 const sampleRowChecks = [
   { text: "status = 'pending' — gate 1 passed", checked: true },
   { text: "unsubscribed = false — gate 2 passed", checked: true },
-  { text: "contact_count = 0 — gate 3 passed (below cap of 10)", checked: true },
+  { text: "ignored_streak = 0 — gate 3 passed (below 2 ignored offers in a row)", checked: true },
   { text: "created 2 days ago — gate 4 passed (> 24h)", checked: true },
   { text: "no prior expire on file — gate 5 not applicable at cc = 0", checked: true },
   { text: "toUtcTime('06:00', 'America/Chicago') = '12:00' — gate 6 passed", checked: true },
@@ -344,7 +345,7 @@ const sampleRowChecks = [
 const sampleRowFails = [
   { text: "status = 'pending' — gate 1 passed", checked: true },
   { text: "unsubscribed = false — gate 2 passed", checked: true },
-  { text: "contact_count = 1 — gate 3 passed (below cap of 10)", checked: true },
+  { text: "contact_count = 1, ignored_streak = 1 — gate 3 passed (below 2 ignored offers in a row)", checked: true },
   { text: "last expire was 3 days ago — gate 5 failed (7d cool-off still active)", checked: false },
   { text: "(pipeline does not run gates 6 through 8; row is already out)", checked: false },
 ];
@@ -352,9 +353,9 @@ const sampleRowFails = [
 const gateChips = [
   "gate 1: status IN (pending, ready)",
   "gate 2: unsubscribed = false",
-  "gate 3: contact_count < 10",
+  "gate 3: not paused (ignored_streak < 2)",
   "gate 4: age > 24h when cc = 0",
-  "gate 5: 7d since terminal when cc 1-9",
+  "gate 5: 7d since terminal when cc >= 1",
   "gate 6: toUtcTime resolves morning slot",
   "gate 7: pair not in blockedPairs",
   "gate 8: timeDiff(a,b) <= 60 UTC min",
@@ -365,7 +366,7 @@ const gateChips = [
 const sequenceMessages = [
   { from: 0, to: 1, label: "SELECT WHERE status, unsubscribed", type: "request" as const },
   { from: 1, to: 0, label: "rows (gates 1, 2 applied)", type: "response" as const },
-  { from: 0, to: 0, label: "filter cc<2 (gate 3)", type: "event" as const },
+  { from: 0, to: 0, label: "paused rows already excluded (gate 3)", type: "event" as const },
   { from: 0, to: 0, label: "filter age>24h or 7d expire (gates 4, 5)", type: "event" as const },
   { from: 0, to: 0, label: "toUtcTime per row (gate 6)", type: "event" as const },
   { from: 0, to: 1, label: "SELECT matches for blockedPairs", type: "request" as const },
@@ -473,7 +474,7 @@ export default function Page() {
               subtitle="Finding is the state of a row that cleared all eight this tick."
               captions={[
                 "Gates 1, 2: SQL predicates on the initial SELECT.",
-                "Gates 3, 4, 5: contact-count cap, 24h cool-off, 7-day retry.",
+                "Gates 3, 4, 5: pause rule, 24h cool-off, 7-day retry.",
                 "Gate 6: toUtcTime must resolve a slot from timezone + local time.",
                 "Gates 7, 8: no prior confirmed pair, and diff <= 60 UTC minutes.",
                 "Cron fires every :00 and :30. Either all eight pass, or wait.",
@@ -786,7 +787,7 @@ export default function Page() {
           </li>
           <li>
             <strong className="text-zinc-900">The gates:</strong> status,
-            unsubscribe, contact cap, 24h cool-off, 7d retry, UTC slot,
+            unsubscribe, pause rule, 24h cool-off, 7d retry, UTC slot,
             blockedPairs, 60-minute circular window.
           </li>
           <li>
@@ -794,7 +795,7 @@ export default function Page() {
             <code className="rounded bg-white border border-zinc-200 px-1 font-mono text-[13px]">
               src/app/api/auto-match/route.ts
             </code>
-            , lines 74, 81, 88-90, 91-101, 108-122, 160, 164.
+            , lines 77, 91-93, 94-104, 137-156, 178, 182. The pause rule is in src/lib/db.ts.
           </li>
           <li>
             <strong className="text-zinc-900">How often it runs:</strong> every
