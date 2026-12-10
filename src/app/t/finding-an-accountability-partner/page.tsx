@@ -109,7 +109,7 @@ const gateBento: BentoCard[] = [
     accent: true,
   },
   {
-    title: "Gate 3 — pause rule",
+    title: "Gate 3: pause rule",
     description:
       "expireStaleMatches in src/lib/db.ts. A row that lets two confirmation offers in a row expire with no yes or no click is set to status 'paused', which the SELECT never returns. Any click resets the count. One email lets the person opt back in.",
   },
@@ -300,7 +300,7 @@ const perGateSteps = [
       "The same SELECT also requires unsubscribed = false. Unsubscribes are soft-deletes; the row is preserved for audit but made invisible to the matcher.",
   },
   {
-    title: "Gate 3 — not paused by the pause rule",
+    title: "Gate 3: not paused by the pause rule",
     description:
       "This gate has no line of its own in route.ts. When a confirmation offer expires after 3 days with no yes or no click, expireStaleMatches in src/lib/db.ts adds one to the row's ignored_streak. At 2 in a row the status becomes 'paused' and the gate 1 SELECT stops returning the row. Any click resets the streak to 0, and there is no cap on the number of offers. The person gets one email with a button that sets the row back to 'ready'.",
   },
@@ -334,7 +334,7 @@ const perGateSteps = [
 const sampleRowChecks = [
   { text: "status = 'pending' — gate 1 passed", checked: true },
   { text: "unsubscribed = false — gate 2 passed", checked: true },
-  { text: "ignored_streak = 0 — gate 3 passed (below 2 ignored offers in a row)", checked: true },
+  { text: "ignored_streak = 0, gate 3 passed (below 2 ignored offers in a row)", checked: true },
   { text: "created 2 days ago — gate 4 passed (> 24h)", checked: true },
   { text: "no prior expire on file — gate 5 not applicable at cc = 0", checked: true },
   { text: "toUtcTime('06:00', 'America/Chicago') = '12:00' — gate 6 passed", checked: true },
@@ -345,7 +345,7 @@ const sampleRowChecks = [
 const sampleRowFails = [
   { text: "status = 'pending' — gate 1 passed", checked: true },
   { text: "unsubscribed = false — gate 2 passed", checked: true },
-  { text: "contact_count = 1, ignored_streak = 1 — gate 3 passed (below 2 ignored offers in a row)", checked: true },
+  { text: "contact_count = 1, ignored_streak = 1, gate 3 passed (below 2 ignored offers in a row)", checked: true },
   { text: "last expire was 3 days ago — gate 5 failed (7d cool-off still active)", checked: false },
   { text: "(pipeline does not run gates 6 through 8; row is already out)", checked: false },
 ];
