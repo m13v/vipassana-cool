@@ -160,7 +160,7 @@ const postscriptQuote = {
   stars: 5 as const,
 };
 
-const subjectCodeSrc = `// src/lib/emails.ts — subject line builders
+const subjectCodeSrc = `// src/lib/emails.ts, subject line builders
 
 /** Build subject line for confirmation email */
 export function buildConfirmationSubject(sessionCtx: SessionContext): string {
