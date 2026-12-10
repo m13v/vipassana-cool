@@ -73,7 +73,7 @@ const faqs = [
     question:
       "How does the 3-day expiry work, and why 3 days specifically?",
     answer:
-      "A Vercel cron at vercel.json line 8 hits /api/expire-matches daily at 12:00 UTC. The handler calls expireStaleMatches(3), which runs a single SQL query: select every match where status='confirming' and created_at is more than 3 days in the past, then flip each one to status='expired'. Both people go back to status='pending' in waitlist_entries so they are eligible to be rematched, unless either had already clicked yes (engaged), in which case that person flips to 'ready' to jump the queue next run. The 3-day window is a practical calibration. Less than 3 days and genuine travelers miss the window, which produces churn. More than 3 days and the pool gets congested with dead 'confirming' rows. 3 days is roughly the interval at which a real human either reads the email or does not.",
+      "A Vercel cron at vercel.json line 8 hits /api/expire-matches daily at 12:00 UTC. The handler calls expireStaleMatches(3), which runs a single SQL query: select every match where status='confirming' and created_at is more than 3 days in the past, then flip each one to status='expired'. Both people go back to status='pending' in waitlist_entries so they are eligible to be rematched, unless either had already clicked yes (engaged), in which case that person flips to 'ready' to jump the queue next run and gets an email saying their partner did not answer. A person who clicked neither yes nor no has one ignored round counted, and at two in a row their status becomes 'paused' instead of 'pending', with one email asking whether they still want a practice buddy. The 3-day window is a practical calibration. Less than 3 days and genuine travelers miss the window, which produces churn. More than 3 days and the pool gets congested with dead 'confirming' rows. 3 days is roughly the interval at which a real human either reads the email or does not.",
   },
   {
     question:
@@ -161,7 +161,7 @@ for (const match of matches) {
   {
     actor: "cron",
     title: "/api/expire-matches sweeps silent confirming matches",
-    body: "expireStaleMatches(3) runs daily. Matches stuck in 'confirming' for more than 3 days flip to 'expired'. Both people roll back to pending (or ready, if they had confirmed) and re-enter the pool. A short admin email summarizes the expiries.",
+    body: "expireStaleMatches(3) runs daily. Matches stuck in 'confirming' for more than 3 days flip to 'expired'. Both people roll back to pending (or ready, if they had confirmed) and re-enter the pool, except that a second ignored offer in a row pauses that person. Anyone who had clicked yes gets an email saying their partner did not answer.",
   },
 ];
 
