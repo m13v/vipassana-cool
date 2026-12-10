@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
-import { advanceMatchOnReply } from "@/lib/db";
+import { advanceMatchOnReply, getEntryByEmail, pausePerson } from "@/lib/db";
 
 interface ResendWebhookPayload {
   type: string;
@@ -12,6 +12,7 @@ interface ResendWebhookPayload {
     subject: string;
     text?: string;
     html?: string;
+    bounce?: { type?: string; subType?: string; message?: string };
   };
 }
 
@@ -60,6 +61,46 @@ async function fetchInboundContent(emailId: string) {
   }
 }
 
+// A bounced address cannot answer a match offer, and pairing it with someone
+// costs that person a 3-day wait. Take the recipient out of the matching pool.
+// They come back by re-submitting the signup form. Transient bounces (mailbox
+// full, temporary server failure) are left alone: if the address stays dead,
+// the two-ignored-offers rule pauses it anyway.
+async function pauseBouncedRecipient(
+  emailId: string,
+  bounce?: { type?: string; subType?: string; message?: string },
+): Promise<void> {
+  try {
+    if (bounce?.type && bounce.type.toLowerCase() === "transient") return;
+    const sql = neon(process.env.DATABASE_URL!);
+    const rows = await sql`SELECT to_email FROM vipassana_emails WHERE resend_id = ${emailId} AND direction = 'outbound' LIMIT 1`;
+    const toEmail = (rows[0]?.to_email as string | undefined)?.trim();
+    // Intro emails go to two recipients in one message; the event does not say
+    // which address bounced, so only act on single-recipient emails.
+    if (!toEmail || toEmail.includes(",")) return;
+    const person = await getEntryByEmail(parseEmail(toEmail)) ?? await getEntryByEmail(toEmail);
+    if (!person) return;
+    const detail = [bounce?.type, bounce?.subType, bounce?.message].filter(Boolean).join(" / ");
+    const paused = await pausePerson(person.id, "bounced", "webhook", undefined, `paused: email bounced${detail ? ` (${detail})` : ""}`);
+    if (!paused) return;
+    const apiKey = process.env.RESEND_API_KEY;
+    if (apiKey) {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "Vipassana.cool <hello@inbound.vipassana.cool>",
+          to: "i@m13v.com",
+          subject: `Paused ${person.name || person.email}: email bounced`,
+          html: `<p><strong>${person.name || "Unknown"}</strong> (${person.email}) was removed from the matching pool because an email to them bounced${detail ? `: ${detail}` : ""}.</p><p>They rejoin if they re-submit the signup form. <a href="https://vipassana.cool/admin/matching">View dashboard</a></p>`,
+        }),
+      });
+    }
+  } catch (err) {
+    console.error("[Vipassana Webhook] pauseBouncedRecipient failed:", err);
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const payload: ResendWebhookPayload = await request.json();
@@ -75,6 +116,9 @@ export async function POST(request: Request) {
         UPDATE vipassana_emails SET status = ${status} WHERE resend_id = ${email_id}
       `;
       console.log("[Vipassana Webhook] Updated status", email_id, status);
+      if (payload.type === "email.bounced") {
+        await pauseBouncedRecipient(email_id, payload.data.bounce);
+      }
       return NextResponse.json({ success: true, message: `status updated to ${status}` });
     }
 
