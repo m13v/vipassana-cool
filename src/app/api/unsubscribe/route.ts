@@ -80,6 +80,19 @@ export async function GET(request: NextRequest) {
     WHERE unsubscribe_token = ${token}
   `;
 
+  // Also mark the Resend audience contact unsubscribed. The signup form adds
+  // everyone to the waitlist audience, so without this an audience broadcast
+  // would still reach someone who opted out here. Best-effort per audience.
+  for (const audienceId of [process.env.RESEND_WAITLIST_AUDIENCE_ID, process.env.RESEND_AUDIENCE_ID]) {
+    if (!audienceId) continue;
+    try {
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      await resend.contacts.update({ audienceId, email: person.email as string, unsubscribed: true });
+    } catch {
+      /* non-critical: contact may not exist in this audience */
+    }
+  }
+
   // Log the unsubscribe
   await sql`
     INSERT INTO vipassana_activity_log (person_id, event_type, old_value, new_value, triggered_by, note)
