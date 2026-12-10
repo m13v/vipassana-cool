@@ -33,6 +33,8 @@ type WaitlistPerson = {
   status: string;
   passCount: number;
   contactCount: number;
+  ignoredStreak?: number;
+  pauseReason?: string | null;
   createdAt: string | null;
   priorMatchedIds: string[];
 };
@@ -223,7 +225,7 @@ export function MatchingDashboard() {
   }
 
   const sortedEntries = [...entries].sort((a, b) => {
-    const order: Record<string, number> = { ready: 0, pending: 1, engaged: 2, contacted: 3, matched: 4, ended: 5 };
+    const order: Record<string, number> = { ready: 0, pending: 1, engaged: 2, contacted: 3, matched: 4, ended: 5, paused: 6 };
     return (order[a.status] ?? 9) - (order[b.status] ?? 9);
   });
 
@@ -339,7 +341,8 @@ export function MatchingDashboard() {
                         e.status === "matched"   ? "bg-green-100 text-green-700" :
                         "bg-gray-100 text-gray-500"
                       }`}>
-                        {e.status === "contacted" && e.contactCount > 1 ? `contacted (${e.contactCount})` :
+                        {e.status === "paused" ? `paused (${e.pauseReason || "ignored"})` :
+                         e.status === "contacted" && e.contactCount > 1 ? `contacted (${e.contactCount})` :
                          e.passCount > 0 ? `${e.status} (${e.passCount} declined)` :
                          e.status}
                       </span>
