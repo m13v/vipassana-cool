@@ -8,6 +8,7 @@ import {
   updateMatchStatus,
   updateEntryStatus,
   declineMatch,
+  recordOfferClick,
   updateMatchCalendarEvent,
   updateMatchSuggestedUtc,
   claimMeetCreation,
@@ -95,7 +96,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL(`/match-confirmed?response=no&token=${token}`, BASE_URL));
   }
 
-  // response === "yes" — mark this person as engaged
+  // response === "yes" — mark this person as engaged. Any click resets the
+  // ignore streak (and un-pauses them): people who respond are never paused.
+  await recordOfferClick(confirmerId, match.id);
   await updateEntryStatus(confirmerId, "engaged", "user_click", match.id, "clicked yes on confirmation");
 
   const { bothConfirmed } = await confirmMatchPerson(match.id, side);
