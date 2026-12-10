@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     title:
       "Accountability Partner Quotes, from a Real System (Not a Quote Aggregator)",
     description:
-      "The subject line 'I found a practice buddy for your morning session at 06:00 am' is a template at src/lib/emails.ts line 173. Here are the rest of the quotes the matcher sends, with file paths.",
+      "The subject line 'Potential practice buddy for your morning session at 06:00 am' is a template in buildConfirmationSubject, src/lib/emails.ts. Here are the rest of the quotes the matcher sends, with file paths.",
     url: PAGE_URL,
     type: "article",
   },
@@ -61,7 +61,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "What is the exact subject line sent to a matched pair on this site?",
-    a: "src/lib/emails.ts at line 173 returns the string 'I found a practice buddy for your ${sessionCtx.session} session at ${formatSessionLocalTime(sessionCtx)}'. Once the variables are substituted, it reads as 'I found a practice buddy for your morning session at 06:00 (6:00am) Paris time' or an equivalent in the recipient's timezone. It is the first sentence every matched person reads in their inbox, and it is also the cleanest operational definition of the word 'found' on this site. Nothing about qualities, values alignment, or personality fit. A row was written. Here it is.",
+    a: "buildConfirmationSubject in src/lib/emails.ts returns the string 'Potential practice buddy for your ${sessionWord(sessionCtx)} session at ${formatSessionLocalTime(sessionCtx)}'. Once the variables are substituted, it reads as 'Potential practice buddy for your morning session at 06:00 (6:00am) Paris time' or an equivalent in the recipient's timezone. It is the first sentence every matched person reads in their inbox. It says 'potential' because the other person has not said yes yet, and the introduction happens only if both people do. Nothing about qualities, values alignment, or personality fit. A row was written. Here it is.",
   },
   {
     q: "What does the sign-off on the email say, and why is it unusual?",
@@ -100,9 +100,9 @@ const faqs: FaqItem[] = [
 const systemQuoteCardsLeft = [
   {
     quote:
-      "I found a practice buddy for your morning session at 06:00 (6:00am) Paris time",
+      "Potential practice buddy for your morning session at 06:00 (6:00am) Paris time",
     name: "subject line, confirmation email",
-    role: "src/lib/emails.ts, line 173",
+    role: "src/lib/emails.ts, buildConfirmationSubject",
     stars: 5 as const,
   },
   {
@@ -160,11 +160,11 @@ const postscriptQuote = {
   stars: 5 as const,
 };
 
-const subjectCodeSrc = `// src/lib/emails.ts — line 172 to 188
+const subjectCodeSrc = `// src/lib/emails.ts — subject line builders
 
 /** Build subject line for confirmation email */
 export function buildConfirmationSubject(sessionCtx: SessionContext): string {
-  return \`I found a practice buddy for your \${sessionCtx.session} session at \${formatSessionLocalTime(sessionCtx)}\`;
+  return \`Potential practice buddy for your \${sessionWord(sessionCtx)} session at \${formatSessionLocalTime(sessionCtx)}\`;
 }
 
 /** Build subject line for intro email. Uses suggested UTC time when available, localized to recipient. */
@@ -235,7 +235,7 @@ const beamHub = {
 const beamOutputs = [
   {
     label: "Subject line",
-    sublabel: '"I found a practice buddy..."',
+    sublabel: '"Potential practice buddy..."',
   },
   {
     label: "Opening body line",
@@ -285,7 +285,7 @@ const quoteAssemblySteps = [
 ];
 
 const marqueeChips = [
-  "I found a practice buddy",
+  "Potential practice buddy",
   "Your Practice Buddy match",
   "I think you're a great match",
   "This link is permanent",
@@ -391,7 +391,7 @@ export default function Page() {
               title="Quotes, from a real system"
               subtitle="Every sentence on this page has a file path and a line number."
               captions={[
-                "'I found a practice buddy for your morning session at 06:00.'",
+                "'Potential practice buddy for your morning session at 06:00.'",
                 "'I think you're a great match for your morning session.'",
                 "'This link is permanent, use it every day, at any time.'",
                 "'Same time, same link, every day.'",
@@ -454,15 +454,15 @@ export default function Page() {
         <p className="text-zinc-600 mt-4 max-w-3xl leading-relaxed">
           When you see the quote{" "}
           <em className="font-medium text-zinc-800">
-            &quot;I found a practice buddy for your morning session at 06:00
+            &quot;Potential practice buddy for your morning session at 06:00
             (6:00am) Paris time&quot;
           </em>{" "}
           in your inbox, the only variables that changed to produce it were
-          your session (morning or evening), your local time, and your
-          timezone. Everything else in the sentence is hard-coded in the
-          function. &quot;I found&quot; is first-person singular because the
-          system is a single operator plus a cron; the &quot;I&quot; is Matt,
-          not a team. &quot;A practice buddy&quot; is the product&apos;s own
+          your session word (morning, afternoon, evening, or late-night), your
+          local time, and your timezone. Everything else in the sentence is
+          hard-coded in the function. &quot;Potential&quot; is there because
+          the other person has not said yes yet, and the introduction happens
+          only if both of you do. &quot;Practice buddy&quot; is the product&apos;s own
           label for what the cron writes, not a synonym. &quot;For your
           session&quot; is the second-person claim of attention the email is
           making.
@@ -705,8 +705,8 @@ export default function Page() {
           </li>
           <li>
             <strong className="text-zinc-900">The first quote:</strong>{" "}
-            &ldquo;I found a practice buddy for your morning session at 06:00
-            (6:00am) Paris time,&rdquo; from line 173.
+            &ldquo;Potential practice buddy for your morning session at 06:00
+            (6:00am) Paris time,&rdquo; from buildConfirmationSubject.
           </li>
           <li>
             <strong className="text-zinc-900">The sign-off:</strong>{" "}
