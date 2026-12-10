@@ -74,7 +74,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "What happens if my work week destroys my morning sit?",
-    a: "Three things, in order. First, an empty morning leaves the cell empty in any logging instrument; the page does not punish you. Second, if you cannot show up at the agreed Meet time for several days running, your buddy's signal will tell you the partnership is paused, not failed. Third, the system has a 3-day expiry rule for matches that never get confirmed, after which both people are returned to the pool with no penalty and a new match attempt starts. The expiry logic lives in expireStaleMatches in src/lib/db.ts. The whole architecture is built around the assumption that working calendars blow up, not around the assumption that they will not.",
+    a: "Three things, in order. First, an empty morning leaves the cell empty in any logging instrument; the page does not punish you. Second, if you cannot show up at the agreed Meet time for several days running, your buddy's signal will tell you the partnership is paused, not failed. Third, the system has a 3-day expiry rule for matches that never get confirmed, after which both people are returned to the pool and a new match attempt starts. The one exception is a person who has left two offers in a row unanswered: their matching is paused until they click one button in an email to opt back in. The expiry logic lives in expireStaleMatches in src/lib/db.ts. The whole architecture is built around the assumption that working calendars blow up, not around the assumption that they will not.",
   },
   {
     q: "Can I keep one buddy and ditch the second one if my evening turns into work calls?",
