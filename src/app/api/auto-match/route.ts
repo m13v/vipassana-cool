@@ -24,10 +24,15 @@ import { buildBlockedPairSet, pairKey } from "@/lib/matching-guards";
  * - A person sitting twice can have 2 different buddies
  *
  * Eligibility rules:
- * - status = 'ready' → always eligible (motivated user, bypass cooldown and attempt cap)
+ * - status = 'ready' → always eligible (motivated user, bypasses the cooldown)
  * - contact_count = 0, signed up >24h ago → auto-match
- * - contact_count between 1 and 9, last match ended/expired/declined >7 days ago → retry
- * - contact_count >= 10 → skip (serial ghoster, unless 'ready')
+ * - contact_count >= 1, last match ended/expired/declined >7 days ago → retry
+ *
+ * There is no cap on the number of offers. People who stop responding leave the
+ * pool through the pause rule instead (src/lib/pause-rule.ts): two ignored offer
+ * rounds in a row set status = 'paused', which this query never selects. The old
+ * `contact_count >= 10` cap counted every offer sent, so it also dropped people
+ * who had answered every one.
  */
 
 type SessionSlot = {
@@ -76,14 +81,12 @@ export async function GET(request: NextRequest) {
   // Filter eligible based on contact_count rules
   const eligible: WaitlistEntry[] = [];
   for (const c of candidates) {
-    // 'ready' status bypasses the attempt cap and cooldown — these are motivated
-    // users who explicitly told us they want a match now.
+    // 'ready' status bypasses the cooldown — these are motivated users who
+    // explicitly told us they want a match now.
     if (c.status === "ready") {
       eligible.push(c);
       continue;
     }
-
-    if (c.contact_count >= 10) continue;
 
     if (c.contact_count === 0) {
       const createdAt = c.created_at ? new Date(c.created_at).getTime() : 0;
