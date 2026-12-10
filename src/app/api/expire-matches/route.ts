@@ -72,8 +72,13 @@ export async function GET(request: NextRequest) {
   // now carries the expired/ended counts. We email here ONLY if the cleanup
   // itself throws, so a broken cron still pings immediately.
   try {
-    const confirmingResult = await expireStaleMatches(3);
-    const pendingResult = await endStalePendingMatches(14);
+    // ?matchIds=a,b limits the run to those confirming matches and skips the
+    // stale-pending sweep. It exists so the flow can be tested end to end
+    // without expiring (and emailing about) real matches.
+    const matchIds = (request.nextUrl.searchParams.get("matchIds") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const scoped = matchIds.length > 0;
+    const confirmingResult = await expireStaleMatches(3, scoped ? { matchIds } : {});
+    const pendingResult = scoped ? null : await endStalePendingMatches(14);
 
     // Participant emails. Each send is isolated: one failed address must not
     // stop the others, and a send failure must not fail the cleanup itself.
