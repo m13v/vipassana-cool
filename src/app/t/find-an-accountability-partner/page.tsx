@@ -69,7 +69,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "What are the eligibility rules for 'being findable' at all?",
-    a: "Three cases, all visible at src/app/api/auto-match/route.ts lines 78 to 105. First, if your status is 'ready' you bypass the rest of this filter — motivated users go straight into the eligible pool. Otherwise, if your contact_count is 10 or more, you are skipped. Ten prior matches that did not stick is enough evidence for the system to stop trying, and at that point the operator (Matt) takes over manually or not at all. Second, if your contact_count is 0, you must have been signed up for longer than 24 hours before you enter the eligible pool. The cool-off period is there so you do not get paired during the first tick after you sign up, before any human has confirmed the signup is real. Third, if your contact_count is between 1 and 9, your previous match must have expired, ended, or been declined, and at least 7 days must have passed since that row reached its terminal status.",
+    a: "Three cases, all visible at src/app/api/auto-match/route.ts lines 83 to 106. First, if your status is 'ready' you bypass the rest of this filter: motivated users go straight into the eligible pool. There is no cap on the number of offers. The only way to drop out for not responding is the pause rule: if two offers in a row expire without you clicking yes or no, your status becomes 'paused' and the cron stops selecting you until you opt back in from the one email it sends you. Any click, yes or no, resets that count. Second, if your contact_count is 0, you must have been signed up for longer than 24 hours before you enter the eligible pool. The cool-off period is there so you do not get paired during the first tick after you sign up, before any human has confirmed the signup is real. Third, if your contact_count is 1 or more, your previous match must have expired, ended, or been declined, and at least 7 days must have passed since that row reached its terminal status.",
   },
   {
     q: "How are viable pairs sorted once the 60-minute filter passes?",
@@ -77,7 +77,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "Can two people be matched to each other twice by the system?",
-    a: "Not automatically. Line 241 calls getPriorMatchedIds for one side of every candidate pair and skips the pair if the two of them have ever been matched before. Line 160 also runs a blockedPairs guard that includes any match row whose status is not in the expired, declined, or ended set, or which had either side confirmed at any point. Together those two checks make the find action forward-only: each individual partnership is visited once. If a pair ghosts, both sides go back into the pool but will be paired with fresh candidates, never with each other again, unless a human overrides the matching on the admin page at /admin/matching.",
+    a: "Not automatically. Line 241 calls getPriorMatchedIds for one side of every candidate pair and skips the pair if the two of them have ever been matched before. Line 160 also runs a blockedPairs guard that includes any match row whose status is not in the expired, declined, or ended set, or which had either side confirmed at any point. Together those two checks make the find action forward-only: each individual partnership is visited once. If a pair ghosts, both sides go back into the pool (unless that was someone's second ignored offer in a row, which pauses them) but will be paired with fresh candidates, never with each other again, unless a human overrides the matching on the admin page at /admin/matching.",
   },
   {
     q: "How does a twice-a-day sitter fit into the slot model?",
@@ -133,7 +133,7 @@ const serpVsCronRows: ComparisonRow[] = [
   {
     feature: "Serial no-shows",
     competitor: "No defined stop condition.",
-    ours: "contact_count >= 10 skips you; the operator takes it from there manually.",
+    ours: "Two ignored offers in a row pauses you; one email lets you opt back in.",
   },
   {
     feature: "Cost to you",
@@ -177,7 +177,7 @@ const cronTickSteps = [
   {
     title: "Eligibility gates run",
     description:
-      "status = 'ready' (bypasses every other check), or contact_count = 0 AND age > 24h, or contact_count between 1 and 9 AND last terminal match > 7d ago. contact_count >= 10 is excluded outright.",
+      "status = 'ready' (bypasses every other check), or contact_count = 0 AND age > 24h, or contact_count of 1 or more AND last terminal match > 7d ago. There is no cap on contact_count. Rows paused after two ignored offers in a row are not selected at all.",
   },
   {
     title: "Slots are built",
@@ -247,7 +247,7 @@ const scheduleChips = [
   "sort[1]: bothOld (Yes/Yes)",
   "sort[2]: sessionMatch (equal)",
   "sort[3]: |UTC_a - UTC_b| asc",
-  "gate: contact_count < 10",
+  "gate: not paused (2 ignored offers in a row)",
   "cool-off: 24h for fresh signups",
   "retry: 7 days after expire",
   "greedy: one slot per person per tick",
@@ -516,7 +516,7 @@ export default function Page() {
                 },
                 {
                   value: 2,
-                  label: "contact_count ceiling before a row is skipped",
+                  label: "ignored offers in a row before a row is paused",
                 },
               ]}
             />
@@ -647,7 +647,7 @@ export default function Page() {
           </li>
           <li>
             <strong className="text-zinc-900">Gates:</strong> 24h cool-off,
-            7-day retry, contact_count &lt; 2.
+            7-day retry, fewer than 2 ignored offers in a row.
           </li>
           <li>
             <strong className="text-zinc-900">Your effort:</strong> one
