@@ -44,6 +44,8 @@ export async function GET(request: NextRequest) {
     status: e.status,
     passCount: e.pass_count ?? 0,
     contactCount: e.contact_count ?? 0,
+    ignoredStreak: e.ignored_streak ?? 0,
+    pauseReason: e.pause_reason ?? null,
     createdAt: e.created_at,
     priorMatchedIds: priorMatchMap[e.id] ?? [],
   }));
