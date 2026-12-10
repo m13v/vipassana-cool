@@ -2,7 +2,7 @@ import { Resend } from "resend";
 import { PostHog } from "posthog-node";
 import { NextRequest, NextResponse } from "next/server";
 import { neon } from "@neondatabase/serverless";
-import { upsertEntry, getEntryByEmail, updateEntryStatus, endActiveMatches, getEntry } from "@/lib/db";
+import { upsertEntry, getEntryByEmail, updateEntryStatus, endActiveMatches, getEntry, reactivatePerson } from "@/lib/db";
 import { buildUnsubscribeUrl } from "@/lib/emails";
 
 type WaitlistData = {
@@ -177,6 +177,12 @@ export async function POST(request: NextRequest) {
     if (!isNew && existing?.status === "matched" && matchingFieldsChanged) {
       await endActiveMatches(entryId, "user re-submitted with changed preferences");
       await updateEntryStatus(entryId, "pending");
+    }
+
+    // A paused person (two ignored offer rounds, or a bounced address) who fills
+    // in the form again is plainly active: put them back in the pool.
+    if (!isNew && existing?.status === "paused") {
+      await reactivatePerson(entryId, "resignup", "re-submitted the signup form while paused");
     }
 
     // Notify admin when a phone (text/WhatsApp) is provided so we can
