@@ -74,8 +74,8 @@ const faqs: FaqItem[] = [
     a: "Tier 1, readyScore, counts how many of the two people are already in status='ready' — meaning they had a prior match expire but had confirmed on their end, so they should be fast-tracked. Tier 2, bothOld, is true only when both are Goenka old students (finished at least one 10-day course). Tier 3, sessionMatch, is true when both are sitting for the same duration (20, 30, 45, 60, 90, or 120 minutes). Tier 4, diff, is the number of minutes between the two UTC session times, the smaller the better, up to the 60-minute hard cap. The ordering is intentional: a ready person waiting for a rematch gets priority over someone who signed up 25 hours ago; a pair of seasoned meditators gets priority over a seasoned-plus-new mix; people who want to sit the same length get priority over people with different preferred durations; and finally, when everything else is equal, proximity in clock time breaks the tie. No weights to tune, no learning rate, no reward function to misalign.",
   },
   {
-    q: "How does the serial-ghoster check work?",
-    a: "One line, src/app/api/auto-match/route.ts:84 — if (c.contact_count >= 10) continue. The waitlist_entries table has a contact_count column that increments every time the person is offered a match. Ten offers without a successful match (with a 7-day cool-off between each retry) and they drop out of the candidate pool for auto-matching. Status 'ready' bypasses the cap. They can still sign up again manually or the operator can re-engage them by hand from the admin UI, but the cron will not keep sending them to new partners. This is the sort of behavior an LLM-based matcher would need a careful policy and a lot of prompt engineering to get right, and one if-statement does it deterministically.",
+    q: "How does the pause rule for unanswered offers work?",
+    a: "One comparison, in shouldPause in src/lib/pause-rule.ts: ignoredStreak >= IGNORE_PAUSE_THRESHOLD, and the threshold is 2. When a confirmation offer expires after 3 days and a person clicked neither yes nor no, expireStaleMatches in src/lib/db.ts adds one to their ignored_streak (two offers from the same matcher run count as one round). At two ignored rounds in a row their status becomes 'paused', and the matcher only selects status 'pending' or 'ready', so they get no more offers. Any click, yes or no, resets the streak to 0, so someone who answers is never paused, however many offers they have had. There is no cap on the number of offers: contact_count still increments on every offer sent, but nothing excludes anyone based on it. A paused person gets one email, subject 'Do you still want a practice buddy?', with a link to a page where one button puts them back in the pool as 'ready'. Re-submitting the signup form does the same. This is the sort of behavior an LLM-based matcher would need a careful policy and a lot of prompt engineering to get right, and one comparison does it deterministically.",
   },
   {
     q: "Is there any AI anywhere on this site?",
@@ -91,7 +91,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "If a human partner flakes, am I worse off than if I had an AI that never flakes?",
-    a: "Short-term, possibly, for one morning. Long-term, no. The product is calibrated around this risk in three places. First, the serial-ghoster filter above removes people who have been offered two matches without following through. Second, an expired match is not a dead end: it sends you back into the pool with a 'ready' priority flag, so you get paired with someone new within hours of the next matcher run. Third, the product is free and does not advertise its numbers publicly, which means the signups are unusually self-selected toward people who want the real thing. The result is not a chatbot-like 100 percent reliability; it is something closer to the reliability of a gym buddy or a running partner, which is the thing most accountability research actually measures.",
+    a: "Short-term, possibly, for one morning. Long-term, no. The product is calibrated around this risk in three places. First, the pause rule above removes people who ignored two offers in a row. Second, an expired match is not a dead end: it sends you back into the pool with a 'ready' priority flag, so you get paired with someone new within hours of the next matcher run. Third, the product is free and does not advertise its numbers publicly, which means the signups are unusually self-selected toward people who want the real thing. The result is not a chatbot-like 100 percent reliability; it is something closer to the reliability of a gym buddy or a running partner, which is the thing most accountability research actually measures.",
   },
   {
     q: "Can I use this if what I want is generic task accountability, not meditation?",
@@ -124,9 +124,9 @@ const whyNotAiBento: BentoCard[] = [
       "The matcher calls Postgres and Resend. Nothing else. Per-match cost at steady state is a few DB reads, two to three INSERTs, and two outbound emails. No inference, no streaming, no prompt-cache warming, no retry logic on a dropped model response.",
   },
   {
-    title: "Serial-ghoster filter is one line",
+    title: "The pause rule is one comparison",
     description:
-      "if (c.contact_count >= 10) continue — src/app/api/auto-match/route.ts:84. Ten failed engagements (each with a 7-day cool-off in between) removes you from auto-matching. Status 'ready' bypasses. An LLM-based classifier would need training data, a prompt, a threshold, and a policy review. The if-statement has none of those.",
+      "ignoredStreak >= IGNORE_PAUSE_THRESHOLD, in shouldPause, src/lib/pause-rule.ts. The threshold is 2: ignore two offers in a row and new matches are paused. Any yes or no click resets the count, and one email lets you opt back in. An LLM-based classifier would need training data, a prompt, a threshold, and a policy review. The if-statement has none of those.",
   },
   {
     title: "The AI there is, is a content assistant",
@@ -246,16 +246,14 @@ for (const p of allViable) {
   usedSlots.add(keyB);
 }`;
 
-const eligibilitySnippet = `// src/app/api/auto-match/route.ts lines 78 to 105
-// The candidate filter. Ten failed outreach attempts and you are out.
+const eligibilitySnippet = `// src/app/api/auto-match/route.ts lines 83 to 106
+// The candidate filter. There is no cap on the number of offers.
 
 for (const c of candidates) {
   if (c.status === "ready") {
-    eligible.push(c);                       // motivated user, bypasses cap and cooldown
+    eligible.push(c);                       // motivated user, bypasses the cooldown
     continue;
   }
-
-  if (c.contact_count >= 10) continue;      // serial-ghoster filter
 
   if (c.contact_count === 0) {
     const createdAt = c.created_at ? new Date(c.created_at).getTime() : 0;
@@ -507,8 +505,8 @@ export default function Page() {
               sublabel: "blockedPairs set, avoids repeats",
             },
             {
-              label: "contact_count per person",
-              sublabel: ">= 10 and you're skipped",
+              label: "status per person",
+              sublabel: "paused after 2 ignored offers, skipped",
             },
             {
               label: "±60 min UTC filter",
@@ -566,8 +564,8 @@ export default function Page() {
         </h2>
         <p className="text-zinc-600 mb-6 max-w-3xl">
           Before pairs can be ranked, the pool has to be filtered. The
-          filter has exactly three rules: skip people who have been
-          offered two matches without following through, wait 24 hours
+          filter has exactly three rules: skip people who are paused
+          after ignoring two offers in a row, wait 24 hours
           before auto-matching a brand-new signup, and only retry a
           previously-expired match after a 7-day gap. An LLM version of
           this would need a policy document and careful evals. The
@@ -639,7 +637,7 @@ export default function Page() {
               <span className="font-mono text-teal-700">
                 <NumberTicker value={60} />
               </span>{" "}
-              minutes, the serial-ghoster filter is{" "}
+              minutes, the pause check is{" "}
               <span className="font-mono text-teal-700">1</span> line
             </h2>
             <p className="text-zinc-600 leading-relaxed mb-4">
@@ -649,17 +647,17 @@ export default function Page() {
               <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[13px]">
                 src/app/api/auto-match/route.ts
               </code>
-              . Line{" "}
+              . The pause check is in a second file,{" "}
+              <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[13px]">
+                src/lib/pause-rule.ts
+              </code>
+              , in the shouldPause function. In route.ts, lines{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={81} />
-              </span>{" "}
-              is the serial-ghoster filter. Lines{" "}
-              <span className="font-mono text-teal-700">
-                <NumberTicker value={151} />
+                <NumberTicker value={169} />
               </span>{" "}
               to{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={180} />
+                <NumberTicker value={198} />
               </span>{" "}
               build the viable pair list under the{" "}
               <span className="font-mono text-teal-700">
@@ -667,19 +665,19 @@ export default function Page() {
               </span>
               -minute cap. Lines{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={183} />
+                <NumberTicker value={201} />
               </span>{" "}
               to{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={189} />
+                <NumberTicker value={207} />
               </span>{" "}
               are the four-tier sort. The greedy pick is lines{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={192} />
+                <NumberTicker value={216} />
               </span>{" "}
               to{" "}
               <span className="font-mono text-teal-700">
-                <NumberTicker value={203} />
+                <NumberTicker value={227} />
               </span>
               .
             </p>
