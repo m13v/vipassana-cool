@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import { shouldPause } from "./pause-rule";
 
 function getSql() {
   return neon(process.env.DATABASE_URL!);
@@ -57,6 +58,12 @@ export type WaitlistEntry = {
   contact_count: number;
   unsubscribed: boolean;
   unsubscribe_token: string | null;
+  // Pause rule (see src/lib/pause-rule.ts). Optional because older callers and
+  // test fixtures build WaitlistEntry objects without them.
+  ignored_streak?: number;
+  pause_reason?: string | null; // 'ignored' | 'bounced' while status = 'paused'
+  paused_at?: string | null;
+  reactivation_sent_at?: string | null;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -153,7 +160,7 @@ export async function getEntryByEmail(email: string): Promise<WaitlistEntry | un
   return rows[0] as WaitlistEntry | undefined;
 }
 
-export async function upsertEntry(entry: Omit<WaitlistEntry, "status" | "updated_at" | "pass_count" | "contact_count" | "morning_utc" | "evening_utc" | "unsubscribed" | "unsubscribe_token">): Promise<void> {
+export async function upsertEntry(entry: Omit<WaitlistEntry, "status" | "updated_at" | "pass_count" | "contact_count" | "morning_utc" | "evening_utc" | "unsubscribed" | "unsubscribe_token" | "ignored_streak" | "pause_reason" | "paused_at" | "reactivation_sent_at">): Promise<void> {
   const sql = getSql();
   const now = new Date().toISOString();
   // Normalize blank time strings to NULL so a re-sync that omits a sit time can't
@@ -210,6 +217,13 @@ export async function updateEntryStatus(
   if (oldStatus === "settled" && RECYCLE_STATUSES.has(status) && triggeredBy !== "admin") {
     return;
   }
+  // 'paused' is also sticky: the person ignored two offer rounds in a row (or
+  // their address bounced). Cron sweeps and a partner's decline must not put
+  // them back in the pool. Only the person themself (reactivation link, form
+  // re-submit, or a click on an offer, see recordOfferClick) or an admin can.
+  if (oldStatus === "paused" && RECYCLE_STATUSES.has(status) && !UNPAUSE_TRIGGERS.has(triggeredBy)) {
+    return;
+  }
   if (incrementPassCount || status === "passed") {
     await sql`UPDATE waitlist_entries SET status = ${status}, pass_count = COALESCE(pass_count, 0) + 1, updated_at = ${new Date().toISOString()} WHERE id = ${id}`;
   } else if (status === "contacted") {
@@ -217,10 +231,83 @@ export async function updateEntryStatus(
   } else {
     await sql`UPDATE waitlist_entries SET status = ${status}, updated_at = ${new Date().toISOString()} WHERE id = ${id}`;
   }
+  if (oldStatus === "paused" && status !== "paused") {
+    await sql`UPDATE waitlist_entries SET pause_reason = NULL, paused_at = NULL WHERE id = ${id}`;
+  }
   await sql`
     INSERT INTO vipassana_activity_log (person_id, match_id, event_type, old_value, new_value, triggered_by, note)
     VALUES (${id}, ${matchId ?? null}, 'status_change', ${oldStatus}, ${status}, ${triggeredBy}, ${note ?? null})
   `;
+}
+
+// Triggers allowed to move a person out of 'paused' via updateEntryStatus.
+const UNPAUSE_TRIGGERS = new Set(["admin", "reactivation", "resignup"]);
+
+// Statuses a person can be paused from. Never pause someone who is matched,
+// settled, or unsubscribed.
+const PAUSABLE_STATUSES = ["pending", "ready", "contacted"];
+
+// Remove a person from the matching pool. reason = 'ignored' (two offer rounds
+// with no click) or 'bounced' (their address rejected our email). Returns true
+// if this call paused them, false if they were not in a pausable status.
+export async function pausePerson(
+  id: string,
+  reason: "ignored" | "bounced",
+  triggeredBy = "cron",
+  matchId?: string,
+  note?: string,
+): Promise<boolean> {
+  const sql = getSql();
+  const current = await sql`SELECT status FROM waitlist_entries WHERE id = ${id}`;
+  const status = current[0]?.status as string | undefined;
+  if (!status || !PAUSABLE_STATUSES.includes(status)) return false;
+  await updateEntryStatus(id, "paused", triggeredBy, matchId, note ?? `paused: ${reason}`);
+  await sql`UPDATE waitlist_entries SET pause_reason = ${reason}, paused_at = ${new Date().toISOString()} WHERE id = ${id}`;
+  return true;
+}
+
+// The person clicked yes or no on an offer: they are active. Reset the ignore
+// streak, and if they were paused, put them back in the pool. Call this BEFORE
+// the status update that follows the click.
+export async function recordOfferClick(id: string, matchId?: string): Promise<void> {
+  const sql = getSql();
+  const current = await sql`SELECT status FROM waitlist_entries WHERE id = ${id}`;
+  await sql`UPDATE waitlist_entries SET ignored_streak = 0 WHERE id = ${id}`;
+  if (current[0]?.status === "paused") {
+    await updateEntryStatus(id, "ready", "reactivation", matchId, "clicked an offer while paused");
+  }
+}
+
+// One ignored offer round. Returns the new streak.
+export async function incrementIgnoredStreak(id: string): Promise<number> {
+  const sql = getSql();
+  const rows = await sql`
+    UPDATE waitlist_entries SET ignored_streak = COALESCE(ignored_streak, 0) + 1
+    WHERE id = ${id} RETURNING ignored_streak
+  `;
+  return (rows[0]?.ignored_streak as number | undefined) ?? 0;
+}
+
+// Put a paused person back in the pool as 'ready' (they just told us they want
+// a match, so they skip the cooldown). Returns false if they were not paused.
+export async function reactivatePerson(id: string, triggeredBy: "reactivation" | "resignup" | "admin" = "reactivation", note?: string): Promise<boolean> {
+  const sql = getSql();
+  const current = await sql`SELECT status FROM waitlist_entries WHERE id = ${id}`;
+  if (current[0]?.status !== "paused") return false;
+  await sql`UPDATE waitlist_entries SET ignored_streak = 0 WHERE id = ${id}`;
+  await updateEntryStatus(id, "ready", triggeredBy, undefined, note ?? "reactivated");
+  return true;
+}
+
+export async function getEntryByUnsubscribeToken(token: string): Promise<WaitlistEntry | undefined> {
+  const sql = getSql();
+  const rows = await sql`SELECT * FROM waitlist_entries WHERE unsubscribe_token = ${token} LIMIT 1`;
+  return rows[0] as WaitlistEntry | undefined;
+}
+
+export async function markReactivationSent(id: string): Promise<void> {
+  const sql = getSql();
+  await sql`UPDATE waitlist_entries SET reactivation_sent_at = ${new Date().toISOString()} WHERE id = ${id}`;
 }
 
 // Explicit "I already have a buddy — stop matching me" off-switch. Sets the
@@ -422,6 +509,7 @@ export async function declineMatch(matchId: string, declinerId: string): Promise
   const isA = match.person_a_id === declinerId;
   const partnerId = isA ? match.person_b_id : match.person_a_id;
   const partnerConfirmed = isA ? match.person_b_confirmed : match.person_a_confirmed;
+  await recordOfferClick(declinerId, matchId);
   await updateEntryStatus(declinerId, "ready", "user_click", matchId, "clicked no on confirmation", true);
   await updateEntryStatus(partnerId, partnerConfirmed ? "ready" : "pending", "user_click", matchId, "partner declined");
   // Silent calendar cleanup on decline (no cancellation email; the user already
@@ -572,11 +660,35 @@ export async function endStalePendingMatches(days: number = 14): Promise<{
   return { endedCount: endedMatches.length, expiredCount: expiredMatches.length, skippedCount: skippedMatches.length, endedMatches, expiredMatches, skippedMatches };
 }
 
+export type ExpiredSide = {
+  matchId: string;
+  person: WaitlistEntry;
+  partner: WaitlistEntry;
+  session: "morning" | "evening";
+};
+
 // Expire confirming matches older than the given number of days.
-// Sets match → expired, moves both people back to pending.
-// If one person had confirmed (engaged), they go back to pending too.
-export async function expireStaleMatches(days: number = 7): Promise<{ expiredCount: number; expiredMatches: { id: string; person_a_name: string | null; person_b_name: string | null }[] }> {
+//
+// Per side of each expired match:
+//   - Clicked yes: back to 'ready'. If the partner never responded, the side is
+//     returned in `oneSidedConfirmed` so the caller can tell them what happened.
+//   - No click: one ignored offer round (counted at most once per person per
+//     run, since a twice-a-day sitter can hold two offers from the same matcher
+//     run). At IGNORE_PAUSE_THRESHOLD rounds in a row the person is paused and
+//     returned in `newlyPaused` so the caller can send the reactivation email.
+//     Otherwise they go back to 'pending'.
+// Status changes are skipped for anyone with another open match.
+//
+// opts.matchIds limits the run to those matches (still subject to the age
+// filter). Used by the end-to-end test so it never touches real matches.
+export async function expireStaleMatches(days: number = 7, opts: { matchIds?: string[] } = {}): Promise<{
+  expiredCount: number;
+  expiredMatches: { id: string; person_a_name: string | null; person_b_name: string | null }[];
+  oneSidedConfirmed: ExpiredSide[];
+  newlyPaused: WaitlistEntry[];
+}> {
   const sql = getSql();
+  const onlyIds = opts.matchIds && opts.matchIds.length > 0 ? opts.matchIds : null;
   const rows = await sql`
     SELECT m.id, m.person_a_id, m.person_b_id, a.name as person_a_name, b.name as person_b_name
     FROM matches m
@@ -584,31 +696,66 @@ export async function expireStaleMatches(days: number = 7): Promise<{ expiredCou
     JOIN waitlist_entries b ON b.id = m.person_b_id
     WHERE m.status = 'confirming'
       AND m.created_at < NOW() - make_interval(days => ${days})
+      AND (${onlyIds}::text[] IS NULL OR m.id::text = ANY(${onlyIds}::text[]))
   `;
   const expiredMatches: { id: string; person_a_name: string | null; person_b_name: string | null }[] = [];
+  const oneSidedConfirmed: ExpiredSide[] = [];
+  const newlyPaused: WaitlistEntry[] = [];
+  const countedIgnore = new Set<string>();
   for (const row of rows) {
     const match = await sql`SELECT person_a_confirmed, person_b_confirmed, person_a_session, person_b_session FROM matches WHERE id = ${row.id as string}`;
     const m = match[0] as { person_a_confirmed: boolean; person_b_confirmed: boolean; person_a_session: string | null; person_b_session: string | null } | undefined;
     await updateMatchStatus(row.id as string, "expired", "cron");
-    // Only reset person status if they don't have another active match for ANY session
-    for (const [personId, confirmed] of [
-      [row.person_a_id as string, m?.person_a_confirmed],
-      [row.person_b_id as string, m?.person_b_confirmed],
-    ] as const) {
+    const sides = [
+      { personId: row.person_a_id as string, partnerId: row.person_b_id as string, confirmed: !!m?.person_a_confirmed, partnerConfirmed: !!m?.person_b_confirmed, session: m?.person_a_session },
+      { personId: row.person_b_id as string, partnerId: row.person_a_id as string, confirmed: !!m?.person_b_confirmed, partnerConfirmed: !!m?.person_a_confirmed, session: m?.person_b_session },
+    ];
+    for (const side of sides) {
+      const { personId, confirmed } = side;
+
+      let streak = 0;
+      if (!confirmed && !countedIgnore.has(personId)) {
+        countedIgnore.add(personId);
+        streak = await incrementIgnoredStreak(personId);
+      }
+
+      if (confirmed && !side.partnerConfirmed) {
+        const person = await getEntry(personId);
+        const partner = await getEntry(side.partnerId);
+        if (person && partner && !person.unsubscribed) {
+          oneSidedConfirmed.push({
+            matchId: row.id as string,
+            person,
+            partner,
+            session: side.session === "evening" ? "evening" : "morning",
+          });
+        }
+      }
+
+      // Only reset person status if they don't have another active match for ANY session
       const otherActive = await sql`
         SELECT 1 FROM matches
         WHERE (person_a_id = ${personId} OR person_b_id = ${personId})
           AND status IN ('confirming', 'pending', 'replied', 'scheduling', 'active')
         LIMIT 1
       `;
-      if (otherActive.length === 0) {
-        const newStatus = confirmed ? "ready" : "pending";
-        await updateEntryStatus(personId, newStatus, "cron", row.id as string, "match expired after " + days + " days" + (confirmed ? " (had confirmed)" : ""));
+      if (otherActive.length > 0) continue;
+
+      if (confirmed) {
+        await updateEntryStatus(personId, "ready", "cron", row.id as string, "match expired after " + days + " days (had confirmed)");
+      } else if (shouldPause(streak)) {
+        const paused = await pausePerson(personId, "ignored", "cron", row.id as string, `paused after ${streak} ignored offers in a row`);
+        if (paused) {
+          const person = await getEntry(personId);
+          if (person && !person.unsubscribed) newlyPaused.push(person);
+        }
+      } else {
+        await updateEntryStatus(personId, "pending", "cron", row.id as string, "match expired after " + days + " days");
       }
     }
     expiredMatches.push({ id: row.id as string, person_a_name: row.person_a_name as string | null, person_b_name: row.person_b_name as string | null });
   }
-  return { expiredCount: expiredMatches.length, expiredMatches };
+  return { expiredCount: expiredMatches.length, expiredMatches, oneSidedConfirmed, newlyPaused };
 }
 
 // Check if a specific session slot (person + morning/evening) is already in an active match.
