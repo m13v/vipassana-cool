@@ -252,7 +252,10 @@ export function getSessionLocalTime(person: WaitlistEntry, session: "morning" | 
 
 /** Build subject line for confirmation email */
 export function buildConfirmationSubject(sessionCtx: SessionContext): string {
-  return `I found a practice buddy for your ${sessionWord(sessionCtx)} session at ${formatSessionLocalTime(sessionCtx)}`;
+  // Worded as a proposal: the other person has not said yes yet. The old
+  // "I found a practice buddy" read as a done deal and left people waiting for
+  // a partner to contact them.
+  return `Potential practice buddy for your ${sessionWord(sessionCtx)} session at ${formatSessionLocalTime(sessionCtx)}`;
 }
 
 /** Build subject line for the "your potential match declined" notification. */
@@ -473,16 +476,17 @@ export function buildConfirmationEmailHtml(
   <div style="max-width:600px;margin:0 auto;padding:40px 24px;">
     <div style="text-align:center;margin-bottom:32px;">
       <p style="font-size:12px;text-transform:uppercase;letter-spacing:2px;color:#8b7355;margin:0 0 8px;">Vipassana.cool</p>
-      <h1 style="font-size:28px;font-weight:700;margin:0;line-height:1.3;">I found a match for your ${sessionCtx ? sessionWord(sessionCtx.recipientSession) : "daily"} session</h1>
+      <h1 style="font-size:28px;font-weight:700;margin:0;line-height:1.3;">A potential match for your ${sessionCtx ? sessionWord(sessionCtx.recipientSession) : "daily"} session</h1>
     </div>
     <div style="background:#ffffff;border:1px solid #e8e4de;border-radius:12px;padding:24px;margin-bottom:24px;">
       <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">Hi ${firstName},</p>
-      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">I'm Matt from Vipassana.cool. I've been reviewing the Practice Buddy waitlist and I think I've found a great match for your <strong>${sessionCtx ? sessionWord(sessionCtx.recipientSession) + " session" : "daily practice"}</strong>.</p>
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">I'm Matt from Vipassana.cool. I've been reviewing the Practice Buddy waitlist and I think I've found a good match for your <strong>${sessionCtx ? sessionWord(sessionCtx.recipientSession) + " session" : "daily practice"}</strong>.</p>
       ${sessionHtml}
       <p style="font-size:15px;line-height:1.7;margin:0 0 8px;">Your potential match is <strong>${matchFirstName}</strong> from ${matchedWith.city || "somewhere nice"}. They sit ${matchedWith.frequency?.toLowerCase() || "regularly"}, ${matchedWith.session_duration || ""} per session${matchedWith.has_maintained_practice ? `, ${matchedWith.has_maintained_practice.toLowerCase()} maintained practice` : ""}.</p>
       ${traitsHtml}
       <p style="font-size:15px;line-height:1.7;margin:16px 0 0;">Would you like to be introduced?</p>
-      <p style="font-size:13px;line-height:1.6;margin:12px 0 0;color:#8b7355;"><em>This match expires in 3 days. If neither of you responds, you'll both be placed back on the waitlist for a new match.</em></p>
+      <p style="font-size:15px;line-height:1.7;margin:12px 0 0;">${matchFirstName} is getting this same email. I introduce you only if you both say yes, so please answer either way.</p>
+      <p style="font-size:13px;line-height:1.6;margin:12px 0 0;color:#8b7355;"><em>You each have 3 days to answer. If ${matchFirstName} doesn't answer in that time, I'll email you and look for someone new. If two of these emails in a row go unanswered, I pause new matches for you until you ask me to restart.</em></p>
     </div>
     <div style="text-align:center;margin-bottom:32px;">
       <a href="${yesUrl}" style="display:inline-block;background:#8b7355;color:#ffffff;padding:16px 32px;border-radius:8px;text-decoration:none;font-size:16px;font-weight:600;margin:8px 6px;">
@@ -588,6 +592,99 @@ export function buildMatchDeclinedNotificationHtml(
       <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">You're still on the waitlist, and I'll keep looking for the right buddy for you. I'll reach out as soon as I find a strong fit.</p>
       <p style="font-size:15px;line-height:1.7;margin:0;">In the meantime, keep sitting daily.</p>
     </div>
+    <div style="text-align:center;padding:24px 0;border-top:1px solid #e8e4de;">
+      <p style="font-size:15px;margin:0 0 8px;">Be happy,<br>Matt</p>
+      <p style="font-size:13px;color:#6b6b6b;margin:0;"><a href="https://vipassana.cool" style="color:#8b7355;">vipassana.cool</a></p>
+      ${unsubscribeUrl ? unsubscribeFooterHtml(unsubscribeUrl) : ""}
+    </div>
+  </div>
+</body></html>`;
+}
+
+/** Per-person link to the "keep matching me" page. Reuses the person's
+ *  unsubscribe token as the secret, so no extra token column is needed. */
+export function buildReactivateUrl(token: string | null): string {
+  if (!token) return "";
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://vipassana.cool";
+  return `${baseUrl}/reactivate?token=${token}`;
+}
+
+export function buildMatchExpiredSubject(partnerFirstName: string): string {
+  return `Update on your match with ${partnerFirstName}`;
+}
+
+/**
+ * Sent to the person who clicked yes when their partner never answered and the
+ * match expired. Before this existed the expiry was silent, and people who had
+ * said yes several times assumed they were supposed to do something else.
+ */
+export function buildMatchExpiredNotificationHtml(
+  recipient: WaitlistEntry,
+  partner: WaitlistEntry,
+  recipientSessionCtx?: SessionContext,
+  unsubscribeUrl?: string,
+): string {
+  const firstName = recipient.name?.split(/\s+/)[0] || "there";
+  const partnerFirstName = partner.name?.split(/\s+/)[0] || "your potential match";
+  const sessionLabel = recipientSessionCtx ? `${sessionWord(recipientSessionCtx)} session` : "daily practice";
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#2c2c2c;">
+  <div style="max-width:600px;margin:0 auto;padding:40px 24px;">
+    <div style="text-align:center;margin-bottom:32px;">
+      <p style="font-size:12px;text-transform:uppercase;letter-spacing:2px;color:#8b7355;margin:0 0 8px;">Vipassana.cool</p>
+      <h1 style="font-size:26px;font-weight:700;margin:0;line-height:1.3;">${partnerFirstName} didn't answer</h1>
+    </div>
+    <div style="background:#ffffff;border:1px solid #e8e4de;border-radius:12px;padding:24px;margin-bottom:24px;">
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">Hi ${firstName},</p>
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">You said yes to practicing with ${partnerFirstName} for your <strong>${sessionLabel}</strong>. ${partnerFirstName} didn't answer within the 3 days, so that match has closed.</p>
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">You don't need to do anything. Because you answered, you are at the front of the queue, and I'll email you when I find someone else whose sit time fits yours.</p>
+      <p style="font-size:15px;line-height:1.7;margin:0;">That can take a while. I only pair people whose sit times are within an hour of each other.</p>
+    </div>
+    <div style="text-align:center;padding:24px 0;border-top:1px solid #e8e4de;">
+      <p style="font-size:15px;margin:0 0 8px;">Be happy,<br>Matt</p>
+      <p style="font-size:13px;color:#6b6b6b;margin:0;"><a href="https://vipassana.cool" style="color:#8b7355;">vipassana.cool</a></p>
+      ${unsubscribeUrl ? unsubscribeFooterHtml(unsubscribeUrl) : ""}
+    </div>
+  </div>
+</body></html>`;
+}
+
+export function buildReactivationSubject(): string {
+  return "Do you still want a practice buddy?";
+}
+
+/**
+ * Sent once when a person is paused for ignoring two offer rounds in a row.
+ * The button opens /reactivate, where a second click (a POST) puts them back in
+ * the pool. The link itself changes nothing, so email-link prefetchers cannot
+ * reactivate someone by accident.
+ */
+export function buildReactivationEmailHtml(
+  recipient: WaitlistEntry,
+  reactivateUrl: string,
+  unsubscribeUrl?: string,
+): string {
+  const firstName = recipient.name?.split(/\s+/)[0] || "there";
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+<body style="margin:0;padding:0;background-color:#faf9f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#2c2c2c;">
+  <div style="max-width:600px;margin:0 auto;padding:40px 24px;">
+    <div style="text-align:center;margin-bottom:32px;">
+      <p style="font-size:12px;text-transform:uppercase;letter-spacing:2px;color:#8b7355;margin:0 0 8px;">Vipassana.cool</p>
+      <h1 style="font-size:26px;font-weight:700;margin:0;line-height:1.3;">Do you still want a practice buddy?</h1>
+    </div>
+    <div style="background:#ffffff;border:1px solid #e8e4de;border-radius:12px;padding:24px;margin-bottom:24px;">
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">Hi ${firstName},</p>
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">The last practice buddy matches I sent you went unanswered, so I've paused new matches for you. Each match I send also goes to another meditator, who then waits 3 days for an answer.</p>
+      <p style="font-size:15px;line-height:1.7;margin:0;">If you'd still like a buddy, use the button below and I'll start matching you again.</p>
+    </div>
+    <div style="text-align:center;margin-bottom:32px;">
+      <a href="${reactivateUrl}" style="display:inline-block;background:#8b7355;color:#ffffff;padding:16px 32px;border-radius:8px;text-decoration:none;font-size:16px;font-weight:600;margin:8px 6px;">
+        Yes, keep matching me &rarr;
+      </a>
+    </div>
+    <p style="font-size:13px;line-height:1.6;color:#8a8a8a;margin:0 0 24px;text-align:center;">If you leave this email unanswered, you won't get any more match emails from me. You can rejoin any time at <a href="https://vipassana.cool/practice-buddy" style="color:#8b7355;">vipassana.cool/practice-buddy</a>.</p>
     <div style="text-align:center;padding:24px 0;border-top:1px solid #e8e4de;">
       <p style="font-size:15px;margin:0 0 8px;">Be happy,<br>Matt</p>
       <p style="font-size:13px;color:#6b6b6b;margin:0;"><a href="https://vipassana.cool" style="color:#8b7355;">vipassana.cool</a></p>
