@@ -139,7 +139,7 @@ const scoringSortRows: ComparisonRow[] = [
     competitor:
       "Yes, at least one. Tier, plan, or revenue is almost always in the sort or in the eligibility filter.",
     ours:
-      "No. The only eligibility filters are contact_count < 10, signup age > 24h (for new rows), and the 60-minute UTC reachability window. Status 'ready' bypasses the contact_count cap.",
+      "No. The only eligibility filters are status (pending or ready, which excludes anyone paused after two ignored offers in a row), signup age > 24h (for new rows), a 7-day wait after a closed match, and the 60-minute UTC reachability window. Status 'ready' bypasses the two waits.",
   },
   {
     feature: "How a premium feature would be added",
