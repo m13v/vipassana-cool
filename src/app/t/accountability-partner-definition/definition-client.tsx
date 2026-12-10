@@ -178,7 +178,7 @@ export function PredicateBeam() {
 
   const gates = [
     "not unsubscribed",
-    "contact_count < 10",
+    "ignored_streak < 2",
     "signed up > 24h",
     "not prior match",
     "no active slot",
@@ -304,9 +304,9 @@ function isAccountabilityPartner(a, b) {
   // (1) both subscribed to the thread
   if (a.unsubscribed || b.unsubscribed) return false;
 
-  // (2) neither has burned ten intros already
-  if (a.contact_count >= 10) return false;
-  if (b.contact_count >= 10) return false;
+  // (2) neither is paused for ignoring 2 offers in a row
+  if (a.status === "paused") return false;
+  if (b.status === "paused") return false;
 
   // (3) at least 24 hours since signup
   //     (unless status = 'ready')
@@ -444,16 +444,19 @@ export function PredicateBento() {
           predicate 2
         </p>
         <h3 className="mb-2 text-base font-bold text-foreground">
-          Ten-strike rule on prior intros
+          Two ignored offers in a row pauses you
         </h3>
         <p className="text-sm text-muted">
-          Line 84:{" "}
           <code className="rounded bg-card-hover px-1 font-mono text-xs">
-            if (c.contact_count &gt;= 10) continue;
+            shouldPause()
+          </code>{" "}
+          in src/lib/pause-rule.ts:{" "}
+          <code className="rounded bg-card-hover px-1 font-mono text-xs">
+            ignoredStreak &gt;= 2
           </code>
-          . Anyone who has received two intros without replying is out of the
-          pool. The comment in the source calls this the{" "}
-          <em>serial ghoster</em> threshold.
+          . Anyone who lets two offers in a row expire without clicking yes or
+          no is paused and out of the pool. Any click resets the count, and one
+          email lets them opt back in.
         </p>
       </div>
 
