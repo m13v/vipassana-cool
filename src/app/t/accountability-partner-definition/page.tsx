@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     title:
       "Accountability Partner Definition: Seven Predicates, One Integer, Sixty Minutes",
     description:
-      "Dictionary says 'a person who supports you.' The algorithm says: not unsubscribed, fewer than 10 prior intros, 24h since signup, no prior match with you, no active session slot, UTC diff within 60 minutes, and the greedy scorer picks the pair.",
+      "Dictionary says 'a person who supports you.' The algorithm says: not unsubscribed, not paused for ignoring two offers in a row, 24h since signup, no prior match with you, no active session slot, UTC diff within 60 minutes, and the greedy scorer picks the pair.",
     url: PAGE_URL,
     type: "article",
   },
@@ -66,9 +66,9 @@ const faqs = [
   },
   {
     question:
-      "What is the serial ghoster threshold, and is it the same across everyone?",
+      "What is the pause threshold, and is it the same across everyone?",
     answer:
-      "Line 84: 'if (c.contact_count >= 10) continue;'. Every waitlist entry carries a contact_count column that increments whenever the matcher sends that person a confirmation email. If the count reaches 10 without a successful match, the entry is ejected from the pool. The threshold is the same across everyone. It is a heuristic that says: the matcher will spend ten chances on you, with a 7-day cool-off between each retry, and if all ten times you do not click through the confirmation link, the pool closes. Status 'ready' bypasses the cap entirely for users who explicitly tell us they want a match now. The operator can manually reset the count, but the automated matcher cannot. This is part of the operational definition because it determines whether you are in the candidate set at all. An accountability partner, in this product, is a person the matcher has not already given up on.",
+      "Two ignored offers in a row. The constant is IGNORE_PAUSE_THRESHOLD = 2 in src/lib/pause-rule.ts. When a confirmation offer expires after 3 days and a person clicked neither yes nor no, expireStaleMatches in src/lib/db.ts adds one to that person's ignored_streak (two offers from the same matcher run count as one round). At 2 the entry's status becomes 'paused', and the matcher's SQL only selects status 'pending' or 'ready', so the entry leaves the pool. The threshold is the same across everyone. Any click, yes or no, resets the streak to 0, so a person who answers is never paused, however many offers they have received. There is no cap on the number of offers: contact_count still increments on every confirmation email, but nothing excludes anyone based on it. A paused person gets one email, subject 'Do you still want a practice buddy?', with a link to a page where one button puts them back in the pool as 'ready'. Re-submitting the signup form also un-pauses. This is part of the operational definition because it determines whether you are in the candidate set at all. An accountability partner, in this product, is a person the matcher has not already given up on.",
   },
   {
     question:
@@ -115,10 +115,10 @@ const timelineSteps = [
     body: "The outer SQL at the top of the handler only selects rows where unsubscribed=false. Every downstream predicate assumes both humans are still talking to the thread. Silence in the inbox stops the relation at the query level.",
   },
   {
-    line: "route.ts:84",
-    title: "Drop anyone who has already burned ten intros",
-    body: "contact_count stores how many confirmation emails this row has received. At 10 without a successful match, the entry exits the eligible set. The source comment calls this the 'serial ghoster' threshold. Status 'ready' bypasses it.",
-    code: "if (c.contact_count >= 10) continue;",
+    line: "pause-rule.ts:14",
+    title: "Drop anyone who has ignored two offers in a row",
+    body: "ignored_streak counts confirmation offers in a row that expired with no yes or no click. At 2, expireStaleMatches sets the row's status to 'paused' and the matcher's SELECT stops returning it. Any click resets the count to 0. One email lets a paused person opt back in.",
+    code: "export const IGNORE_PAUSE_THRESHOLD = 2;",
   },
   {
     line: "route.ts:88-90",
@@ -163,7 +163,7 @@ const tableRows = [
   {
     attribute: "Is there a numeric threshold?",
     dictionary: "None given.",
-    operational: "60 minutes UTC; 10 prior intros; 24 hours since signup; 1 active slot.",
+    operational: "60 minutes UTC; 2 ignored offers in a row; 24 hours since signup; 1 active slot.",
   },
   {
     attribute: "Granularity",
@@ -183,13 +183,13 @@ const tableRows = [
   {
     attribute: "Where the definition lives",
     dictionary: "Wikipedia, Indeed, BetterUp, and ten similar pages.",
-    operational: "One file: src/app/api/auto-match/route.ts, lines 54 to 203.",
+    operational: "Two files: src/app/api/auto-match/route.ts and src/lib/pause-rule.ts.",
   },
 ];
 
 const predicateMarqueeItems = [
   "unsubscribed = false",
-  "contact_count < 10",
+  "ignored_streak < 2",
   "now - created_at > 24h",
   "status IN ('pending','ready')",
   "priorMatchedIds(a) !includes b.id",
@@ -238,7 +238,7 @@ export default function Page() {
             src/app/api/auto-match/route.ts
           </code>{" "}
           says it is whoever clears seven predicates: not unsubscribed,
-          fewer than 10 prior intros, more than 24 hours since signup, no
+          fewer than 2 ignored offers in a row, more than 24 hours since signup, no
           prior match with you, no active session slot already taken, UTC
           session time within{" "}
           <code className="rounded bg-card-hover px-1 font-mono text-[11px]">
@@ -470,7 +470,7 @@ export default function Page() {
         </h2>
         <p className="mb-4 leading-relaxed text-muted">
           For anyone who wants to audit the seven predicates directly,
-          everything on this page comes from one file and a handful of
+          everything on this page comes from two files and a handful of
           line ranges.
         </p>
         <ul className="space-y-2 font-mono text-sm text-foreground">
@@ -486,10 +486,10 @@ export default function Page() {
           <li>
             <span className="text-accent">→</span>{" "}
             <code className="rounded bg-card-hover px-2 py-0.5 text-xs">
-              src/app/api/auto-match/route.ts:81
+              src/lib/pause-rule.ts:14
             </code>{" "}
             <span className="font-sans text-muted">
-              serial ghoster threshold (contact_count &gt;= 2)
+              pause threshold (2 ignored offers in a row)
             </span>
           </li>
           <li>
