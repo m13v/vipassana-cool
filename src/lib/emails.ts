@@ -640,7 +640,7 @@ export function buildMatchExpiredNotificationHtml(
     <div style="background:#ffffff;border:1px solid #e8e4de;border-radius:12px;padding:24px;margin-bottom:24px;">
       <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">Hi ${firstName},</p>
       <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">You said yes to practicing with ${partnerFirstName} for your <strong>${sessionLabel}</strong>. ${partnerFirstName} didn't answer within the 3 days, so that match has closed.</p>
-      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">Nothing else to do on your end. You answered, so you stay first in line, and I'll write again when someone else's sit time fits yours.</p>
+      <p style="font-size:15px;line-height:1.7;margin:0 0 16px;">You don't need to do anything. Because you answered, you are at the front of the queue, and I'll email you when I find someone else whose sit time fits yours.</p>
       <p style="font-size:15px;line-height:1.7;margin:0;">That can take a while. I only pair people whose sit times are within an hour of each other.</p>
     </div>
     <div style="text-align:center;padding:24px 0;border-top:1px solid #e8e4de;">
