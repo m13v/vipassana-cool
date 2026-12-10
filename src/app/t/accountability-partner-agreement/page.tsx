@@ -246,7 +246,7 @@ const event = {
   attendees: attendeeEmails.map((email) => ({ email })),
 };`;
 
-const expireSnippet = `// src/app/api/expire-matches/route.ts — abridged (the 3-day window clause)
+const expireSnippet = `// src/app/api/expire-matches/route.ts, abridged (the 3-day window clause)
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
   if (authHeader !== \`Bearer \${process.env.CRON_SECRET}\`) {
