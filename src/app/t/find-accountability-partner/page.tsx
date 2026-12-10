@@ -70,7 +70,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "How long does 'confirming' stay open before it gives up?",
-    a: "Three days. The expire-matches cron at vercel.json line 12 runs at 12:00 UTC daily and calls expireStaleMatches(3) at line 11 of src/app/api/expire-matches/route.ts. That function selects every match where status = 'confirming' and created_at < now - 3 days, flips its status to 'expired', and returns both participants to the 'pending' pool with contact_count incremented by one. So the window between the cron writing your match row and needing both of you to have clicked yes is strictly three calendar days, regardless of timezone. Miss that window and your partner goes back into the pool, your contact_count is one higher than it was, and you re-enter the eligible pool after a 7-day cool-off (the cap is ten attempts before you're permanently dropped from auto-matching).",
+    a: "Three days. The expire-matches cron at vercel.json line 12 runs at 12:00 UTC daily and calls expireStaleMatches(3) at line 80 of src/app/api/expire-matches/route.ts. That function selects every match where status = 'confirming' and created_at < now - 3 days, flips its status to 'expired', and returns each participant to the pool: 'ready' if they had clicked yes, 'pending' if they had not, or 'paused' if this was the second offer in a row they left unanswered. So the window between the cron writing your match row and needing both of you to have clicked yes is strictly three calendar days, regardless of timezone. Miss that window and your partner goes back into the pool. If your partner had clicked yes, they get an email saying you did not answer and that they are at the front of the queue. You re-enter the eligible pool after a 7-day cool-off. There is no cap on attempts, but two unanswered offers in a row pause new matches for you until you click the button in the one email that asks whether you still want a practice buddy.",
   },
   {
     q: "Why two confirmation clicks instead of one?",
@@ -102,7 +102,7 @@ const confirmingVsFoundRows = {
   before: {
     label: "Status: confirming",
     content:
-      "The auto-match cron has written a matches row pairing you with someone. Tokenized confirmation emails have been sent to both inboxes. Both person_a_confirmed and person_b_confirmed are false. No Google Calendar event exists. No Meet URL exists. Neither entry has moved past 'matched' status. The row lives for exactly 3 days before expire-matches reverts both of you to pending.",
+      "The auto-match cron has written a matches row pairing you with someone. Tokenized confirmation emails have been sent to both inboxes. Both person_a_confirmed and person_b_confirmed are false. No Google Calendar event exists. No Meet URL exists. Neither entry has moved past 'matched' status. The row lives for exactly 3 days before expire-matches reverts both of you to pending (or pauses whoever has now ignored two offers in a row).",
     highlights: [
       "matches.status = 'confirming'",
       "person_a_confirmed = false, person_b_confirmed = false",
