@@ -91,7 +91,7 @@ const faqs: FaqItem[] = [
   },
   {
     q: "Can I see the actual text of each clause?",
-    a: "Yes, the whole repo is public. The cadence clause is one line: src/lib/google-meet.ts line 75, recurrence: ['RRULE:FREQ=DAILY']. The permanence clause is one sentence in the intro email template: src/lib/emails.ts line 288, 'This link is permanent, use it every day, at any time.' The 3-day window clause is the italicized sentence on the confirmation email: src/lib/emails.ts line 376, 'This match expires in 3 days. If neither of you responds, you'll both be placed back on the waitlist for a new match.' The heartbeat clause is the INSERT at src/app/meet/[token]/route.ts lines 26 to 29. The exit clause is the UPDATE at src/app/api/unsubscribe/route.ts line 59. The no-repeat clause is the filter at src/app/api/auto-match/route.ts lines 241 to 245. The pre-existing-condition clause is the paragraph on src/app/disclaimer/page.tsx lines 60 to 73. Nothing is hidden.",
+    a: "Yes, the whole repo is public. The cadence clause is one line: src/lib/google-meet.ts line 75, recurrence: ['RRULE:FREQ=DAILY']. The permanence clause is one sentence in the intro email template: src/lib/emails.ts line 288, 'This link is permanent, use it every day, at any time.' The 3-day window clause is the italicized sentence on the confirmation email, in buildConfirmationEmailHtml in src/lib/emails.ts, which begins 'You each have 3 days to answer.' The same sentence says that two of these emails in a row going unanswered pauses new matches until you ask to restart. The heartbeat clause is the INSERT at src/app/meet/[token]/route.ts lines 26 to 29. The exit clause is the UPDATE at src/app/api/unsubscribe/route.ts line 59. The no-repeat clause is the filter at src/app/api/auto-match/route.ts lines 241 to 245. The pre-existing-condition clause is the paragraph on src/app/disclaimer/page.tsx lines 60 to 73. Nothing is hidden.",
   },
   {
     q: "Where does this leave anything about meditation technique?",
@@ -143,7 +143,7 @@ const clauseBento: BentoCard[] = [
 const sevenClauseMarquee = [
   "recurrence: ['RRULE:FREQ=DAILY']",
   "'This link is permanent'",
-  "'This match expires in 3 days'",
+  "'You each have 3 days to answer'",
   "expireStaleMatches(3)",
   "INSERT INTO meet_clicks",
   "UPDATE matches SET status = 'ended'",
@@ -172,7 +172,7 @@ const lifecycleSteps = [
   {
     title: "Void (3-day timeout)",
     description:
-      "If the acceptance never completes (one party clicks no, or neither clicks), expire-matches/route.ts runs on its cron, calls expireStaleMatches(3), deletes the confirming rows older than 72 hours, and emails the operator a summary. Both people are returned to the waitlist. No Meet URL was ever created.",
+      "If the acceptance never completes (one party clicks no, or neither clicks), expire-matches/route.ts runs on its cron, calls expireStaleMatches(3), marks the confirming rows older than 72 hours as expired, and emails anyone who had clicked yes to say their partner did not answer. Both people are returned to the waitlist, except a person who has now ignored two offers in a row, who is paused and gets one email asking whether they still want a practice buddy. No Meet URL was ever created.",
   },
   {
     title: "Exit (unsubscribe click)",
@@ -246,7 +246,7 @@ const event = {
   attendees: attendeeEmails.map((email) => ({ email })),
 };`;
 
-const expireSnippet = `// src/app/api/expire-matches/route.ts — lines 5 to 31 (the 3-day window clause)
+const expireSnippet = `// src/app/api/expire-matches/route.ts — abridged (the 3-day window clause)
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
   if (authHeader !== \`Bearer \${process.env.CRON_SECRET}\`) {
@@ -256,7 +256,7 @@ export async function GET(request: NextRequest) {
   const { expiredCount, expiredMatches } = await expireStaleMatches(3);
   // ^ the number 3 is the entire confirmation window in days.
 
-  // ... emails the operator a summary if expiredCount > 0 ...
+  // ... emails each person who had clicked yes, and each newly paused person ...
   return NextResponse.json({ success: true, expiredCount, expiredMatches });
 }`;
 
