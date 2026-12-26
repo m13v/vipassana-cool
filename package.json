@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node build-tools/patch-guide-chat.cjs && next dev",
+    "build": "node build-tools/patch-guide-chat.cjs && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test tests/*.test.ts"
